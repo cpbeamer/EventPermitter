@@ -1,0 +1,218 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  EVENT_COORDINATOR
+  VENDOR
+  COMPLIANCE_MANAGER
+  AUDITOR
+}
+
+enum PermitType {
+  LIQUOR_LICENSE
+  FIRE_SAFETY
+  STREET_CLOSURE
+  FOOD_VENDOR
+  HEALTH_PERMIT
+  NOISE_PERMIT
+  PYROTECHNICS
+}
+
+enum PermitStatus {
+  PENDING
+  FILED
+  IN_REVIEW
+  APPROVED
+  REJECTED
+  EXPIRED
+}
+
+enum AttachmentType {
+  SITE_PLAN
+  INSURANCE
+  SECURITY_PLAN
+  TRAFFIC_PLAN
+  VENDOR_LICENSE
+  OTHER
+}
+
+enum InspectionType {
+  FIRE_MARSHAL
+  HEALTH_DEPARTMENT
+  BUILDING_INSPECTOR
+  POLICE
+}
+
+model Organization {
+  id        String   @id @default(cuid())
+  name      String
+  slug      String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  users  User[]
+  events Event[]
+}
+
+model User {
+  id             String       @id @default(cuid())
+  email          String       @unique
+  password       String
+  firstName      String
+  lastName       String
+  role           UserRole
+  organizationId String
+  isActive       Boolean      @default(true)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  
+  organization Organization @relation(fields: [organizationId], references: [id])
+  events       Event[]
+  auditLogs    AuditLog[]
+  refreshTokens RefreshToken[]
+}
+
+model RefreshToken {
+  id        String   @id @default(cuid())
+  token     String   @unique
+  userId    String
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Event {
+  id                    String   @id @default(cuid())
+  name                  String
+  slug                  String
+  startDate             DateTime
+  endDate               DateTime?
+  location              Json
+  expectedAttendance    Int
+  hasAlcohol           Boolean  @default(false)
+  hasFood              Boolean  @default(false)
+  hasPyrotechnics      Boolean  @default(false)
+  requiresStreetClosure Boolean  @default(false)
+  vendors              Json?
+  description          String?
+  organizationId       String
+  createdById          String
+  status               String   @default("DRAFT")
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+  
+  organization Organization @relation(fields: [organizationId], references: [id])
+  createdBy    User         @relation(fields: [createdById], references: [id])
+  permits      Permit[]
+  attachments  Attachment[]
+  inspections  Inspection[]
+  auditLogs    AuditLog[]
+  
+  @@unique([organizationId, slug])
+}
+
+model Permit {
+  id               String       @id @default(cuid())
+  eventId          String
+  type             PermitType
+  status           PermitStatus @default(PENDING)
+  requiredReason   String
+  estimatedCost    Float?
+  processingDays   Int?
+  applicationData  Json?
+  approvalNumber   String?
+  approvedAt       DateTime?
+  rejectedAt       DateTime?
+  rejectionReason  String?
+  expiresAt        DateTime?
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+  
+  event       Event        @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  forms       Form[]
+  submissions Submission[]
+  inspections Inspection[]
+}
+
+model Form {
+  id           String   @id @default(cuid())
+  permitId     String
+  templateType String
+  formData     Json
+  filledData   Json?
+  pdfUrl       String?
+  isComplete   Boolean  @default(false)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  
+  permit Permit @relation(fields: [permitId], references: [id], onDelete: Cascade)
+}
+
+model Attachment {
+  id          String         @id @default(cuid())
+  eventId     String
+  type        AttachmentType
+  fileName    String
+  fileUrl     String
+  fileSize    Int
+  mimeType    String
+  metadata    Json?
+  uploadedBy  String
+  createdAt   DateTime       @default(now())
+  
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+}
+
+model Submission {
+  id              String   @id @default(cuid())
+  permitId        String
+  submissionRef   String   @unique
+  status          String   @default("SUBMITTED")
+  submittedAt     DateTime @default(now())
+  lastStatusCheck DateTime?
+  statusHistory   Json?
+  responseData    Json?
+  
+  permit Permit @relation(fields: [permitId], references: [id], onDelete: Cascade)
+}
+
+model Inspection {
+  id            String         @id @default(cuid())
+  eventId       String?
+  permitId      String
+  type          InspectionType
+  scheduledDate DateTime
+  inspectorName String?
+  status        String         @default("SCHEDULED")
+  notes         String?
+  resultData    Json?
+  completedAt   DateTime?
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+  
+  event  Event?  @relation(fields: [eventId], references: [id])
+  permit Permit @relation(fields: [permitId], references: [id], onDelete: Cascade)
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  eventId   String
+  userId    String
+  action    String
+  details   Json
+  ipAddress String?
+  userAgent String?
+  timestamp DateTime @default(now())
+  
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id])
+  
+  @@index([eventId, timestamp])
+}
